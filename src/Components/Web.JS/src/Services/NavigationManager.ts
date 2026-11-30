@@ -11,7 +11,12 @@ import { IBlazor } from '../GlobalExports';
 
 let hasRegisteredNavigationEventListeners = false;
 let currentHistoryIndex = 0;
+let currentHistoryUri: string;
 let currentLocationChangingCallId = 0;
+
+type ScrollPosition = { uri: string; x: number; y: number };
+const historyScrollPositions = new Map<number, ScrollPosition>();
+let pendingHistoryScroll: { uri: string; index: number; position: ScrollPosition | undefined } | undefined;
 
 type NavigationCallbacks = {
   rendererId: WebRendererId;
@@ -36,6 +41,7 @@ export const internalFunctions = {
   getBaseURI: (): string => document.baseURI,
   getLocationHref: (): string => location.href,
   scrollToElement,
+  restoreHistoryScrollPosition,
 };
 
 function listenForNavigationEvents(
@@ -57,8 +63,10 @@ function listenForNavigationEvents(
   hasRegisteredNavigationEventListeners = true;
   window.addEventListener('popstate', onPopState);
   currentHistoryIndex = history.state?._index ?? 0;
+  currentHistoryUri = location.href;
 
   attachEnhancedNavigationListener((internalDestinationHref, interceptedLink) => {
+    currentHistoryUri = location.href;
     notifyLocationChanged(interceptedLink, internalDestinationHref);
   });
 }
@@ -183,8 +191,15 @@ async function performInternalNavigation(absoluteInternalHref: string, intercept
 }
 
 function saveToBrowserHistory(absoluteInternalHref: string, replace: boolean, state: string | undefined = undefined): void {
+  if (!replace && canRestoreHistoryScroll()) {
+    captureCurrentHistoryScroll();
+  }
+  pendingHistoryScroll = undefined;
+
   if (!replace) {
     currentHistoryIndex++;
+    // Pushing a new entry discards the old forward history, including any entry that used this index.
+    historyScrollPositions.delete(currentHistoryIndex);
     history.pushState({
       userState: state,
       _index: currentHistoryIndex,
@@ -195,6 +210,8 @@ function saveToBrowserHistory(absoluteInternalHref: string, replace: boolean, st
       _index: currentHistoryIndex,
     }, /* ignored title */ '', absoluteInternalHref);
   }
+
+  currentHistoryUri = absoluteInternalHref;
 }
 
 function navigateHistoryWithoutPopStateCallback(delta: number): Promise<void> {
@@ -236,12 +253,19 @@ function endLocationChanging(callId: number, shouldContinueNavigation: boolean) 
 async function onBrowserInitiatedPopState(state: PopStateEvent) {
   ignorePendingNavigation();
 
+  const uri = location.href;
+  const index = state.state?._index ?? 0;
+  const restoreScroll = canRestoreHistoryScroll() && index !== currentHistoryIndex;
+  if (restoreScroll) {
+    // The URL already reflects the destination, but the outgoing page is still displayed and
+    // the browser has not yet attempted its native history scroll restoration.
+    captureCurrentHistoryScroll();
+  }
+
   const callbacks = getInteractiveRouterNavigationCallbacks();
   if (callbacks?.hasLocationChangingEventListeners) {
-    const index = state.state?._index ?? 0;
     const userState = state.state?.userState;
     const delta = index - currentHistoryIndex;
-    const uri = location.href;
 
     // Temporarily revert the navigation until we confirm if the navigation should continue.
     await navigateHistoryWithoutPopStateCallback(-delta);
@@ -253,6 +277,12 @@ async function onBrowserInitiatedPopState(state: PopStateEvent) {
 
     await navigateHistoryWithoutPopStateCallback(delta);
   }
+
+  const position = historyScrollPositions.get(index);
+  pendingHistoryScroll = restoreScroll && !isForSamePath(uri, currentHistoryUri) && !new URL(uri).hash
+    ? { uri, index, position: position?.uri === uri ? position : undefined }
+    : undefined;
+  currentHistoryUri = uri;
 
   // We don't know if popstate was triggered for a navigation that can be handled by the client-side router,
   // so we treat it as a intercepted link to be safe.
@@ -275,6 +305,28 @@ async function onPopState(state: PopStateEvent) {
   }
 
   currentHistoryIndex = history.state?._index ?? 0;
+}
+
+function canRestoreHistoryScroll(): boolean {
+  return getInteractiveRouterRendererId() === WebRendererId.Server && history.scrollRestoration === 'auto';
+}
+
+function captureCurrentHistoryScroll(): void {
+  if (!pendingHistoryScroll) {
+    historyScrollPositions.set(currentHistoryIndex, { uri: currentHistoryUri, x: window.scrollX, y: window.scrollY });
+  }
+}
+
+function restoreHistoryScrollPosition(uri: string): void {
+  const pending = pendingHistoryScroll;
+  if (!pending || pending.uri !== uri || pending.uri !== location.href || pending.index !== (history.state?._index ?? 0)) {
+    return;
+  }
+
+  pendingHistoryScroll = undefined;
+  if (pending.position && canRestoreHistoryScroll()) {
+    window.scrollTo({ left: pending.position.x, top: pending.position.y, behavior: 'instant' });
+  }
 }
 
 function getInteractiveRouterNavigationCallbacks(): NavigationCallbacks | undefined {

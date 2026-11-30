@@ -21,4 +21,6 @@ internal static class BrowserNavigationManagerInterop
     public const string SetHasLocationChangingListeners = Prefix + "setHasLocationChangingListeners";
 
     public const string ScrollToElement = Prefix + "scrollToElement";
+
+    public const string RestoreHistoryScrollPosition = Prefix + "restoreHistoryScrollPosition";
 }

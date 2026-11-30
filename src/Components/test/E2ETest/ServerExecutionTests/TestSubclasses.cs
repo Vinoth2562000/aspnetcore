@@ -2,10 +2,13 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using BasicTestApp;
+using BasicTestApp.RouterTest;
+using Microsoft.AspNetCore.Components.E2ETest.Infrastructure;
 using Microsoft.AspNetCore.Components.E2ETest.Infrastructure.ServerFixtures;
 using Microsoft.AspNetCore.Components.E2ETest.Tests;
 using Microsoft.AspNetCore.E2ETesting;
 using Microsoft.AspNetCore.InternalTesting;
+using OpenQA.Selenium;
 using Xunit.Abstractions;
 
 namespace Microsoft.AspNetCore.Components.E2ETest.ServerExecutionTests;
@@ -42,6 +45,30 @@ public class ServerRoutingTest : RoutingTest
     public ServerRoutingTest(BrowserFixture browserFixture, ToggleExecutionModeServerFixture<Program> serverFixture, ITestOutputHelper output)
         : base(browserFixture, serverFixture.WithServerExecution(), output)
     {
+    }
+
+    [Fact]
+    public void RestoresScrollPositionWhenGoingForwardToALongerPage()
+    {
+        SetUrlViaPushState("/");
+        var app = Browser.MountTestComponent<TestRouter>();
+        Browser.Equal("This is the default page.", () => app.FindElement(By.Id("test-info")).Text);
+        var shortPageMaximum = (long)((IJavaScriptExecutor)Browser).ExecuteScript(
+            "return document.documentElement.scrollHeight - window.innerHeight");
+
+        app.FindElement(By.LinkText("Long page 1")).Click();
+        Browser.Equal("This is a long page you can scroll.", () => app.FindElement(By.Id("test-info")).Text);
+        Browser.Equal(0, () => BrowserScrollY);
+        var savedScrollPosition = shortPageMaximum + 500;
+        BrowserScrollY = savedScrollPosition;
+        Browser.Equal(savedScrollPosition, () => BrowserScrollY);
+
+        Browser.Navigate().Back();
+        Browser.Equal("This is the default page.", () => app.FindElement(By.Id("test-info")).Text);
+
+        Browser.Navigate().Forward();
+        Browser.Equal("This is a long page you can scroll.", () => app.FindElement(By.Id("test-info")).Text);
+        Browser.Equal(savedScrollPosition, () => BrowserScrollY);
     }
 
     [QuarantinedTest("https://github.com/dotnet/aspnetcore/issues/66041")]

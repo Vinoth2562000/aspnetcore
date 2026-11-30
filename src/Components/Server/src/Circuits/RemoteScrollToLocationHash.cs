@@ -43,5 +43,9 @@ internal sealed class RemoteScrollToLocationHash : IScrollToLocationHash
 
             await _jsRuntime.InvokeVoidAsync(Interop.ScrollToElement, elementId);
         }
+        else
+        {
+            await _jsRuntime.InvokeVoidAsync(Interop.RestoreHistoryScrollPosition, locationAbsolute);
+        }
     }
 }

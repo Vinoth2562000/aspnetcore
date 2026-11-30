@@ -1876,13 +1876,13 @@ public class RoutingTest : ServerTestBase<ToggleExecutionModeServerFixture<Progr
         WaitAssert.True(Browser, () => BrowserScrollY == test1VerticalLocation, default, $"Expected {test1VerticalLocation} but got {BrowserScrollY}");
     }
 
-    private long BrowserScrollY
+    protected long BrowserScrollY
     {
         get => Convert.ToInt64(((IJavaScriptExecutor)Browser).ExecuteScript("return window.scrollY"), CultureInfo.CurrentCulture);
         set => ((IJavaScriptExecutor)Browser).ExecuteScript($"window.scrollTo(0, {value})");
     }
 
-    private string SetUrlViaPushState(string relativeUri, bool forceLoad = false)
+    protected string SetUrlViaPushState(string relativeUri, bool forceLoad = false)
     {
         var pathBaseWithoutHash = ServerPathBase.Split('#')[0];
         var absoluteUri = new Uri(_serverFixture.RootUri, $"{pathBaseWithoutHash}{relativeUri}");
