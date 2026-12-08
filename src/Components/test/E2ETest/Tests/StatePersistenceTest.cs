@@ -31,6 +31,46 @@ public class StatePersistenceTest : ServerTestBase<BasicTestAppServerSiteFixture
     public override Task InitializeAsync()
         => InitializeAsync(BrowserFixture.StreamingContext + _nextStreamingIdContext++);
 
+    [Fact]
+    public void CanRestoreWebAssemblyStateAfterNavigatingDuringInitialRendering()
+    {
+        Navigate("subdir/persistent-state/wasm-startup");
+        Browser.Click(By.Id("wasm-startup-confirm"));
+        Browser.Exists(By.Id("wasm-startup-release"));
+
+        Browser.Equal("WebAssembly", () => Browser.FindElement(By.Id("render-mode-wasm-startup-outgoing")).Text);
+
+        Browser.Click(By.Id("wasm-startup-navigate"));
+        Browser.Exists(By.Id("wasm-startup-destination"));
+        // The outgoing root's disposal confirms that WebAssembly has started processing the navigation batch.
+        Browser.True(() => Browser.GetBrowserLogs(LogLevel.Info)
+            .Any(entry => entry.Message.Contains("WebAssembly startup outgoing root disposed", StringComparison.Ordinal)));
+        Browser.Click(By.Id("wasm-startup-release"));
+
+        Browser.Equal("Restored initial state", () => Browser.FindElement(By.Id("wasm-startup-initial-state")).Text);
+        AssertWebAssemblyDestinationIsInteractive();
+    }
+
+    [Fact]
+    public void CanRestoreWebAssemblyStateAfterNavigatingAfterInitialRendering()
+    {
+        Navigate("subdir/persistent-state/wasm-startup");
+        Browser.Click(By.Id("wasm-startup-confirm"));
+        Browser.Click(By.Id("wasm-startup-release"));
+        Browser.Equal("Restored initial state", () => Browser.FindElement(By.Id("wasm-startup-initial-state")).Text);
+
+        Browser.Click(By.Id("wasm-startup-navigate"));
+        Browser.Exists(By.Id("wasm-startup-destination"));
+        AssertWebAssemblyDestinationIsInteractive();
+    }
+
+    private void AssertWebAssemblyDestinationIsInteractive()
+    {
+        Browser.Equal("WebAssembly", () => Browser.FindElement(By.Id("render-mode-wasm-startup-browser-only")).Text);
+        Browser.Click(By.Id("wasm-startup-increment"));
+        Browser.Equal("11", () => Browser.FindElement(By.Id("wasm-startup-count")).Text);
+    }
+
     // Validates that we can use persisted state across server, webassembly, and auto modes, with and without
     // streaming rendering.
     // For streaming rendering, we validate that the state is captured and restored after streaming completes.
